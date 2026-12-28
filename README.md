@@ -157,3 +157,7 @@ A [detailed change log is kept](https://github.com/JuliaDynamics/ResumableFuncti
 * An anonymous function can not contain a `@yield` statement.
 * `@isdefined` can not be used in a resumable function.
 * Many more restrictions.
+
+## 使用 JuliaLowering.jl
+
+我们开始使用 JuliaLowering.jl 来替代现有的实现，以提供更集中和可靠的源-of-truth。
