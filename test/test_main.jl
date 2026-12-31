@@ -449,6 +449,13 @@ end
     @yield c
   end
   @test collect(test_closure_state(5)) == [5, 2]
+
+  @resumable function reassign_argument(x::Int)
+    @yield (() -> x)()
+    x = 1.5
+    @yield x
+  end
+  @test collect(reassign_argument(1)) == [1, 1.5]
 end
 
 @testset "test_ref" begin

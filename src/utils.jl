@@ -74,11 +74,11 @@ function strip_defaults(arg_exprs::Vector{Any})
 end
 
 """
-A variable that an inner function captures and reassigns is a `Core.Box` in the body the slot
-types are inferred from. The state machine field is itself the storage, so the value is what ends
-up in it, not the box.
+The state machine field stores the captured value directly. A `Core.Box` in the
+inferred slot type gives no bound on that value, even when the slot also holds
+the original type of a reassigned argument.
 """
-unboxed(@nospecialize(type)) = type === Core.Box ? Any : type
+widen_boxed_slot(@nospecialize(type)) = Core.Box <: type ? Any : type
 
 """
 Function returning the slots of a function definition
@@ -103,7 +103,7 @@ function get_slots(func_def::Dict, args::Dict{Symbol, Any}, mod::Module)
   #@info codeinfos
   # extract slot names and types
   for (name, type) in collect(zip(codeinfo.first.slotnames, codeinfo.first.slottypes))
-    name ∉ nosaves && name ∉ unused && (slots[name] = Union{unboxed(type), get(slots, name, Union{})})
+    name ∉ nosaves && name ∉ unused && (slots[name] = Union{widen_boxed_slot(type), get(slots, name, Union{})})
   end
   # remove `catch exc` statements
   postwalk(x->remove_catch_exc(x, slots), func_def[:body])
@@ -207,7 +207,7 @@ function _generate_fsmi(fsmi_generator::FSMIGenerator, world::UInt, source, type
     for i in eachindex(names)
       # take care to widen types that are unstable or Const
       name = names[i]
-      type = unboxed(Core.Compiler.widenconst(types[i]))
+      type = widen_boxed_slot(Core.Compiler.widenconst(types[i]))
       cislots[name] = Union{type, get(cislots, name, Union{})}
     end
     slots = map(slot->get(cislots, slot, Any), fieldnames(T)[2:end])
