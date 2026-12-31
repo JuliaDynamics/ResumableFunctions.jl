@@ -468,6 +468,56 @@ end
   @test collect(reassign_argument(1)) == [1, 1.5]
 end
 
+struct DeferredDefault end
+Base.get!(f::Function, ::DeferredDefault, key) = f
+
+@testset "loop captures" begin
+  @resumable function immediate_captures(d)
+    for i in 1:2
+      c = i
+      @yield (() -> c)()
+      c += 1
+      get!(d, i) do
+        c
+      end
+      @yield [c*j for j in 1:2]
+    end
+  end
+  d = Dict{Int,Int}()
+  @test collect(immediate_captures(d)) == [1, [2, 4], 2, [3, 6]]
+  @test d == Dict(1 => 2, 2 => 3)
+
+  @resumable function deferred_defaults()
+    for i in 1:2
+      @yield get!(DeferredDefault(), i) do
+        i
+      end
+    end
+  end
+  callbacks = collect(deferred_defaults())
+  @test_throws ArgumentError first(callbacks)()
+
+  # Each callback needs its own binding for c, even after the loop finishes.
+  for value in (:(() -> c), :(identity(() -> c)), :([() -> c for j in 1:2]),
+                :(c*j for j in 1:2), :(j for j in 1:2 if j < c), :(@task c))
+    definition = :(@resumable function callbacks()
+      for i in 1:3
+        c = i
+        @yield $value
+        c += 1
+      end
+    end)
+    @test_throws "capture of a loop or let binding" macroexpand(@__MODULE__, definition)
+  end
+
+  shadow = :(@resumable function shadow(i)
+    for i in 1:3
+      @yield () -> i
+    end
+  end)
+  @test_throws "capture of a loop or let binding" macroexpand(@__MODULE__, shadow)
+end
+
 @testset "test_ref" begin
   @resumable function test_ref(x)
     y = x

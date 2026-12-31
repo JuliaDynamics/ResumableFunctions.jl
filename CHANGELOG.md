@@ -1,8 +1,9 @@
 # News
 
-## v1.0.9 - 2026-09-09
+## v1.0.9 - 2026-12-31
 
-- Support variables that an inner function captures and reassigns, e.g. `@resumable function f(); c = 1; @yield [i*c for i in 1:5]; c += 1; end`, which previously failed with `MethodError: Cannot convert an object of type Int64 to an object of type Core.Box`.
+- Fix `Core.Box` conversion errors when closures and comprehensions capture reassigned variables.
+- Reject potentially escaping captures of loop and `let` bindings that would share a single state machine field.
 
 ## v1.0.8 - 2026-09-12
 

@@ -143,6 +143,53 @@ function transform_slots(expr, symbols)
   expr
 end
 
+# A get! overload can retain its default callback. Limit it to this call.
+function checked_get!(default, f, dict, key)
+  f === Base.get! || throw(ArgumentError("@resumable requires Base.get! for this capture"))
+  active = Ref(true)
+  try
+    get!(dict, key) do
+      active[] || throw(ArgumentError("get! retained a callback capturing a loop or let binding"))
+      default()
+    end
+  finally
+    active[] = false
+  end
+end
+
+"""
+Check for captures and return whether the expression uses an inner state field.
+A loop reuses that field across iterations, so only allow closures known to run
+immediately. Check nested closures independently, even inside an eager call.
+"""
+function check_captures!(ex, inner, eager=false)
+  ex isa Expr || return false
+  if Meta.isexpr(ex, :., 2) && ex.args[1] === :_fsmi && ex.args[2] isa QuoteNode
+    return ex.args[2].value in inner
+  end
+
+  captured = false
+  for (i, arg) in pairs(ex.args)
+    get_default = ex.head === :do && i == 2 &&
+      Meta.isexpr(ex.args[1], :call, 3) && ex.args[1].args[1] === :get!
+    immediate = get_default || (ex.head === :call && i == 1 && Meta.isexpr(arg, :->)) ||
+      (ex.head in (:comprehension, :typed_comprehension) && Meta.isexpr(arg, :generator))
+    check_captures!(arg, inner, immediate) || continue
+    captured = true
+    get_default && pushfirst!(ex.args[1].args, checked_get!)
+
+    # A generator evaluates its ranges immediately, but defers its body and filter.
+    deferred = ex.head in (:->, :function) ||
+      (ex.head === :(=) && ex.args[1] isa Expr && ex.args[1].head in (:call, :where, :(::))) ||
+      (ex.head === :generator && (i == 1 || Meta.isexpr(arg, :filter)))
+    if deferred && !eager
+      throw(ArgumentError("@resumable cannot rule out an escaping capture of a loop or let binding. " *
+                          "Use an immediate call or a helper function."))
+    end
+  end
+  captured
+end
+
 """
 Function that replaces a `arg = @yield ret` statement by
 ```julia
