@@ -236,6 +236,28 @@ S["Iteration protocol"] = @benchmarkable test_iteration_protocol(_n) setup=(_n=n
 end # module
 end # for N in [Int, BigInt]
 
+@resumable function captured_counter(xs::Vector{Int})::Int
+  c = 1000
+  for x in xs
+    @yield (t -> t * c)(x)
+    c += 1
+  end
+end
+
+@resumable function captured_ref(xs::Vector{Int})::Int
+  c = Ref(1000)
+  for x in xs
+    @yield (t -> t * c[])(x)
+    c[] += 1
+  end
+end
+
+let xs = rand(rng, 1:1000, 1024)
+  captures = SUITE["Captured state"] = BenchmarkGroup()
+  captures["Reassigned"] = @benchmarkable sum(captured_counter($xs))
+  captures["Ref"] = @benchmarkable sum(captured_ref($xs))
+end
+
 
 ##
 

@@ -144,6 +144,36 @@ function transform_slots(expr, symbols)
 end
 
 """
+Check for captures and return whether the expression uses an inner state field.
+A loop reuses that field across iterations, so only allow closures known to run
+immediately. Check nested closures independently, even inside an eager call.
+"""
+function check_captures(ex, inner, eager=false)
+  ex isa Expr || return false
+  if Meta.isexpr(ex, :., 2) && ex.args[1] === :_fsmi && ex.args[2] isa QuoteNode
+    return ex.args[2].value in inner
+  end
+
+  captured = false
+  for (i, arg) in pairs(ex.args)
+    immediate = (ex.head === :call && i == 1 && Meta.isexpr(arg, :->)) ||
+      (ex.head in (:comprehension, :typed_comprehension) && Meta.isexpr(arg, :generator))
+    check_captures(arg, inner, immediate) || continue
+    captured = true
+
+    # A generator evaluates its ranges immediately, but defers its body and filter.
+    deferred = ex.head in (:->, :function) ||
+      (ex.head === :(=) && ex.args[1] isa Expr && ex.args[1].head in (:call, :where, :(::))) ||
+      (ex.head === :generator && (i == 1 || Meta.isexpr(arg, :filter)))
+    if deferred && !eager
+      throw(ArgumentError("@resumable cannot rule out an escaping capture of a loop or let binding. " *
+                          "Use an immediate call or a helper function."))
+    end
+  end
+  captured
+end
+
+"""
 Function that replaces a `arg = @yield ret` statement by
 ```julia
   @yield ret;

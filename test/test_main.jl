@@ -240,6 +240,16 @@ end
 end
 
 @testset "test_scope" begin
+@resumable function shadow_argument(i)
+  for i in 1:2
+    local c = i
+    local c
+    @yield c
+  end
+  @yield i
+end
+@test collect(shadow_argument(42)) == [1, 2, 42]
+
 @resumable function test_scope_throws()
   for u in [[(1,2),(3,4)], [(5,6),(7,8)]]
     for i in 1:2
@@ -410,7 +420,7 @@ end
     c += 1
     @yield [i*c for i in 1:5]
   end
-  @test_broken collect(test_comprehension_state()) == [[1, 2, 3, 4, 5], [2, 4, 6, 8, 10]]
+  @test collect(test_comprehension_state()) == [[1, 2, 3, 4, 5], [2, 4, 6, 8, 10]]
 
   @resumable function test_comprehension_if()
     @yield [i for i in 1:10 if i < 5]
@@ -438,7 +448,57 @@ end
     c += 1
     @yield [i for i in 1:10 if i < c]
   end
-  @test_broken collect(test_comprehension_if_state()) == [Int[], [1]]
+  @test collect(test_comprehension_if_state()) == [Int[], [1]]
+end
+
+@testset "test_closure_state" begin
+  @resumable function test_closure_state(m)
+    c = 1
+    @yield (n -> n * c)(m)
+    c += 1
+    @yield c
+  end
+  @test collect(test_closure_state(5)) == [5, 2]
+
+  @resumable function reassign_argument(x::Int)
+    @yield (() -> x)()
+    x = 1.5
+    @yield x
+  end
+  @test collect(reassign_argument(1)) == [1, 1.5]
+end
+
+@testset "loop captures" begin
+  @resumable function immediate_captures()
+    for i in 1:2
+      c = i
+      @yield (() -> c)()
+      c += 1
+      @yield [c*j for j in 1:2]
+    end
+  end
+  @test collect(immediate_captures()) == [1, [2, 4], 2, [3, 6]]
+
+  # Each callback needs its own binding for c, even after the loop finishes.
+  for value in (:(() -> c), :(identity(() -> c)), :([() -> c for j in 1:2]),
+                :(c*j for j in 1:2), :(j for j in 1:2 if j < c), :(@task c),
+                :(get!(Dict(), i) do; c; end))
+    definition = :(@resumable function callbacks()
+      for i in 1:3
+        c = i
+        @yield $value
+        c += 1
+      end
+    end)
+    @test_throws "capture of a loop or let binding" macroexpand(@__MODULE__, definition)
+  end
+
+  shadow = :(@resumable function shadow(i)
+    for i in 1:3
+      @yield () -> i
+    end
+  end)
+  @test_throws "capture of a loop or let binding" macroexpand(@__MODULE__, shadow)
 end
 
 @testset "test_ref" begin

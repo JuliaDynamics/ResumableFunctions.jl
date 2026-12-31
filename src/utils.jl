@@ -74,6 +74,13 @@ function strip_defaults(arg_exprs::Vector{Any})
 end
 
 """
+The state machine field stores the captured value directly. A `Core.Box` in the
+inferred slot type gives no bound on that value, even when the slot also holds
+the original type of a reassigned argument.
+"""
+widen_boxed_slot(@nospecialize(type)) = Core.Box <: type ? Any : type
+
+"""
 Function returning the slots of a function definition
 """
 function get_slots(func_def::Dict, args::Dict{Symbol, Any}, mod::Module)
@@ -96,7 +103,7 @@ function get_slots(func_def::Dict, args::Dict{Symbol, Any}, mod::Module)
   #@info codeinfos
   # extract slot names and types
   for (name, type) in collect(zip(codeinfo.first.slotnames, codeinfo.first.slottypes))
-    name ∉ nosaves && name ∉ unused && (slots[name] = Union{type, get(slots, name, Union{})})
+    name ∉ nosaves && name ∉ unused && (slots[name] = Union{widen_boxed_slot(type), get(slots, name, Union{})})
   end
   # remove `catch exc` statements
   postwalk(x->remove_catch_exc(x, slots), func_def[:body])
@@ -200,7 +207,7 @@ function _generate_fsmi(fsmi_generator::FSMIGenerator, world::UInt, source, type
     for i in eachindex(names)
       # take care to widen types that are unstable or Const
       name = names[i]
-      type = Core.Compiler.widenconst(types[i])
+      type = widen_boxed_slot(Core.Compiler.widenconst(types[i]))
       cislots[name] = Union{type, get(cislots, name, Union{})}
     end
     slots = map(slot->get(cislots, slot, Any), fieldnames(T)[2:end])
@@ -331,6 +338,10 @@ function lookup_lhs!(s::Expr, S::ScopeTracker; new = false)
   end
   error("Not captured")
 end
+
+# A local declaration shadows outer bindings, including an argument with the
+# same name as a loop index. Repeated declarations in this scope share a slot.
+lookup_local!(s, scope) = lookup_lhs!(s, scope, new = !haskey(last(scope.scope_stack), s))
 
 lookup_rhs!(e::typeof(ResumableFunctions.generate), scope) = e
 
@@ -615,20 +626,18 @@ function scoping(expr::Expr, scope)
   end
 
   if expr.head === :local
-    # if we see a local x or local x = ...
-    # we always emit a new identifier
     if length(expr.args) == 1 && expr.args[1] isa Symbol
-      expr.args[1] = lookup_lhs!(expr.args[1], scope)
+      expr.args[1] = lookup_local!(expr.args[1], scope)
     elseif length(expr.args) == 1 && expr.args[1].head === :tuple
       for i in 1:length(expr.args[1].args)
         a = expr.args[1].args[i]
-        expr.args[1].args[i] = lookup_lhs!(a, scope)
+        expr.args[1].args[i] = lookup_local!(a, scope)
       end
     else
       # this is local x = y
       !(length(expr.args) == 1 && expr.args[1] isa Expr && expr.args[1].head === :(=)) &&
         error("Illegal local expression: $(expr.args)")
-      expr.args[1].args[1] = lookup_lhs!(expr.args[1].args[1], scope)
+      expr.args[1].args[1] = lookup_local!(expr.args[1].args[1], scope)
       expr.args[1].args[2] = scoping(expr.args[1].args[2], scope)
       expr = quote local $(expr.args[1].args[1]); $(expr.args[1].args[1]) = $(expr.args[1].args[2]); end
     end

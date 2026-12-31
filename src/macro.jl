@@ -221,6 +221,12 @@ macro resumable(ex::Expr...)
   ui8 = BoxedUInt8(zero(UInt8))
   func_def[:body] = postwalk(x->transform_yield(x, ui8), func_def[:body])
   func_def[:body] = postwalk(x->transform_nosave(x, Set{Symbol}()), func_def[:body])
+  inner = setdiff(keys(slots), values(only(scope.scope_stack)))
+  if !isempty(inner)
+    # Check the actual step body, including closures introduced by macros.
+    func_def[:body] = macroexpand(__module__, func_def[:body])
+    check_captures(func_def[:body], inner)
+  end
   func_def[:body] = quote
     _fsmi._state === 0x00 && @goto _STATE_0
     $((:(_fsmi._state === $i && @goto $(Symbol("_STATE_",i))) for i in 0x01:ui8.n)...)

@@ -1,5 +1,10 @@
 # News
 
+## v1.0.9 - 2026-12-31
+
+- Fix `Core.Box` conversion errors when closures and comprehensions capture reassigned variables.
+- Reject potentially escaping captures of loop and `let` bindings that would share a single state machine field.
+
 ## v1.0.8 - 2026-09-12
 
 - Fix construction of `@resumable` iterators on Julia 1.14 development versions
