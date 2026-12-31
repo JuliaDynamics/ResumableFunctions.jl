@@ -225,7 +225,7 @@ macro resumable(ex::Expr...)
   if !isempty(inner)
     # Check the actual step body, including closures introduced by macros.
     func_def[:body] = macroexpand(__module__, func_def[:body])
-    check_captures!(func_def[:body], inner)
+    check_captures(func_def[:body], inner)
   end
   func_def[:body] = quote
     _fsmi._state === 0x00 && @goto _STATE_0
