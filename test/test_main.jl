@@ -240,6 +240,16 @@ end
 end
 
 @testset "test_scope" begin
+@resumable function shadow_argument(i)
+  for i in 1:2
+    local c = i
+    local c
+    @yield c
+  end
+  @yield i
+end
+@test collect(shadow_argument(42)) == [1, 2, 42]
+
 @resumable function test_scope_throws()
   for u in [[(1,2),(3,4)], [(5,6),(7,8)]]
     for i in 1:2

@@ -339,6 +339,10 @@ function lookup_lhs!(s::Expr, S::ScopeTracker; new = false)
   error("Not captured")
 end
 
+# A local declaration shadows outer bindings, including an argument with the
+# same name as a loop index. Repeated declarations in this scope share a slot.
+lookup_local!(s, scope) = lookup_lhs!(s, scope, new = !haskey(last(scope.scope_stack), s))
+
 lookup_rhs!(e::typeof(ResumableFunctions.generate), scope) = e
 
 function lookup_rhs!(s::Symbol, S::ScopeTracker)
@@ -622,20 +626,18 @@ function scoping(expr::Expr, scope)
   end
 
   if expr.head === :local
-    # if we see a local x or local x = ...
-    # we always emit a new identifier
     if length(expr.args) == 1 && expr.args[1] isa Symbol
-      expr.args[1] = lookup_lhs!(expr.args[1], scope)
+      expr.args[1] = lookup_local!(expr.args[1], scope)
     elseif length(expr.args) == 1 && expr.args[1].head === :tuple
       for i in 1:length(expr.args[1].args)
         a = expr.args[1].args[i]
-        expr.args[1].args[i] = lookup_lhs!(a, scope)
+        expr.args[1].args[i] = lookup_local!(a, scope)
       end
     else
       # this is local x = y
       !(length(expr.args) == 1 && expr.args[1] isa Expr && expr.args[1].head === :(=)) &&
         error("Illegal local expression: $(expr.args)")
-      expr.args[1].args[1] = lookup_lhs!(expr.args[1].args[1], scope)
+      expr.args[1].args[1] = lookup_local!(expr.args[1].args[1], scope)
       expr.args[1].args[2] = scoping(expr.args[1].args[2], scope)
       expr = quote local $(expr.args[1].args[1]); $(expr.args[1].args[1]) = $(expr.args[1].args[2]); end
     end
